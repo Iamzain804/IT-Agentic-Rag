@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     # Free-Tier Tiered LLM Routing
     GROQ_API_KEY: SecretStr = Field(default=SecretStr(""))
     GROQ_FAST_MODEL: str = Field(default="llama-3.1-8b-instant", min_length=1)
+    GROQ_PRIMARY_MODEL: str = Field(default="llama-3.3-70b-versatile", min_length=1)
     GEMINI_API_KEY: SecretStr = Field(default=SecretStr(""))
     GEMINI_PRIMARY_MODEL: str = Field(default="gemini-2.5-flash", min_length=1)
     OLLAMA_BASE_URL: str = Field(default="http://localhost:11434", min_length=1)
@@ -114,6 +115,7 @@ class Settings(BaseSettings):
             "port": self.PORT,
             "log_level": self.LOG_LEVEL,
             "groq_fast_model": self.GROQ_FAST_MODEL,
+            "groq_primary_model": self.GROQ_PRIMARY_MODEL,
             "gemini_primary_model": self.GEMINI_PRIMARY_MODEL,
             "ollama_fallback_model": self.OLLAMA_FALLBACK_MODEL,
             "ollama_fallback_enabled": self.ENABLE_OLLAMA_FALLBACK,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import AsyncIterator
@@ -16,18 +17,21 @@ from app.guardrails.middleware import (
     RequestContextMiddleware,
     SlidingWindowRateLimiter,
 )
+from app.rag.embeddings import get_embedding_engine
 
 logger = get_logger(__name__)
 
 
 async def _warmup_resources(app: FastAPI) -> None:
-    """Preload lightweight runtime state; Phase 1 attaches local embeddings here."""
+    """Preload local embeddings on startup so queries avoid cold-start latency."""
+    embedding_status = await asyncio.to_thread(get_embedding_engine().warmup)
+    app.state.embedding_status = embedding_status
     app.state.warmed_up = True
     logger.info(
         "Application warmup completed",
         extra={
             "stage": "startup_warmup",
-            "metadata": {"warmed_up": True},
+            "metadata": {"warmed_up": True, "embeddings": embedding_status},
         },
     )
 
@@ -66,6 +70,7 @@ def create_app() -> FastAPI:
     fastapi_app.state.rate_limiter = rate_limiter
     fastapi_app.state.warmed_up = False
     fastapi_app.state.startup_time_utc = ""
+    fastapi_app.state.embedding_status = None
 
     fastapi_app.add_middleware(
         RequestContextMiddleware,
@@ -92,6 +97,7 @@ def create_app() -> FastAPI:
             "status": "ok",
             "warmed_up": bool(getattr(fastapi_app.state, "warmed_up", False)),
             "startup_time_utc": str(getattr(fastapi_app.state, "startup_time_utc", "")),
+            "embeddings": getattr(fastapi_app.state, "embedding_status", None),
             "config": get_settings().safe_summary(),
         }
 
