@@ -19,6 +19,7 @@ from app.guardrails.middleware import (
     ToolCallBudget,
     run_with_timeout,
 )
+from app.guardrails.output_guard import sanitize_external_query
 
 logger = get_logger(__name__)
 
@@ -102,8 +103,18 @@ async def run_web_subagent(
         fn = _tavily_search
 
     try:
+        safe_query = sanitize_external_query(query)
+        if not safe_query:
+            latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            return SubAgentOutput(
+                agent_name="web_agent",
+                status="weak",
+                summary="Query contained no safe public search terms after sanitization.",
+                latency_ms=latency_ms,
+            )
+
         raw_results, _ = await run_with_timeout(
-            asyncio.to_thread(fn, query, limit),
+            asyncio.to_thread(fn, safe_query, limit),
             timeout_seconds=timeout,
             stage_name="tavily_web_search",
         )

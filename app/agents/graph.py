@@ -21,7 +21,9 @@ from app.agents.store_backend import PersistentStoreBackend, get_store_backend
 from app.agents.subagents import run_web_subagent
 from app.agents.verifier import rewrite_query, verify_evidence
 from app.core.logging import get_logger, get_request_id
+from app.guardrails.input_guard import run_input_guardrails
 from app.guardrails.middleware import ToolCallBudget
+from app.guardrails.output_guard import run_output_guardrails
 from app.rag.vectorstore import VectorStoreClient, get_vector_store
 
 logger = get_logger(__name__)
@@ -58,6 +60,37 @@ def _get_ctx() -> _GraphRunContext:
 
 def _record_stage_ms(ctx: _GraphRunContext, stage: str, elapsed_ms: float) -> None:
     ctx.stages_ms[stage] = round(ctx.stages_ms.get(stage, 0.0) + elapsed_ms, 2)
+
+
+async def _node_input_guard(state: AgentState) -> dict[str, Any]:
+    t0 = time.perf_counter()
+    ctx = _get_ctx()
+    decision, layers = await run_input_guardrails(
+        state["user_query"],
+        llm_invoker=ctx.llm_invoker,
+    )
+    _record_stage_ms(ctx, "input_guard", (time.perf_counter() - t0) * 1000.0)
+    guard_payload = {**decision.model_dump(), "layers": layers}
+
+    if not decision.allowed:
+        ctx.fast_path = True
+        refusal = (
+            decision.blocked_reason
+            or "Your request was blocked by Nova Retail IT security and scope policies."
+        )
+        return {
+            "input_guard": guard_payload,
+            "user_query": decision.sanitized_text,
+            "route": "blocked",
+            "source_type": "blocked",
+            "final_answer": refusal,
+            "citations": [],
+        }
+
+    return {
+        "input_guard": guard_payload,
+        "user_query": decision.sanitized_text,
+    }
 
 
 async def _node_plan_and_route(state: AgentState) -> dict[str, Any]:
@@ -216,6 +249,21 @@ async def _node_synthesize(state: AgentState) -> dict[str, Any]:
     }
 
 
+async def _node_output_guard(state: AgentState) -> dict[str, Any]:
+    t0 = time.perf_counter()
+    ctx = _get_ctx()
+    decision, layers = await run_output_guardrails(
+        answer=state.get("final_answer", ""),
+        source_type=str(state.get("source_type", "kb")),
+        evidence_chunks=list(state.get("evidence_chunks", [])),
+    )
+    _record_stage_ms(ctx, "output_guard", (time.perf_counter() - t0) * 1000.0)
+    return {
+        "output_guard": {**decision.model_dump(), "layers": layers},
+        "final_answer": decision.sanitized_text,
+    }
+
+
 async def _node_insufficient(state: AgentState) -> dict[str, Any]:
     t0 = time.perf_counter()
     ctx = _get_ctx()
@@ -226,6 +274,12 @@ async def _node_insufficient(state: AgentState) -> dict[str, Any]:
         "citations": [],
         "source_type": "insufficient",
     }
+
+
+def _route_after_input_guard(state: AgentState) -> str:
+    if state.get("source_type") == "blocked" or state.get("route") == "blocked":
+        return "__end__"
+    return "plan_and_route"
 
 
 def _route_after_plan(state: AgentState) -> str:
@@ -251,6 +305,10 @@ class _FallbackAsyncGraph:
 
     async def ainvoke(self, initial_state: AgentState) -> AgentState:
         state: AgentState = dict(initial_state)  # type: ignore[assignment]
+        state.update(await _node_input_guard(state))  # type: ignore[typeddict-item]
+        if _route_after_input_guard(state) == "__end__":
+            return state
+
         state.update(await _node_plan_and_route(state))  # type: ignore[typeddict-item]
         if _route_after_plan(state) == "__end__":
             return state
@@ -261,6 +319,7 @@ class _FallbackAsyncGraph:
             action = _route_after_verify_kb(state)
             if action == "accept":
                 state.update(await _node_synthesize(state))  # type: ignore[typeddict-item]
+                state.update(await _node_output_guard(state))  # type: ignore[typeddict-item]
                 return state
             if action == "retry_rewrite":
                 state.update(await _node_rewrite_query(state))  # type: ignore[typeddict-item]
@@ -270,6 +329,7 @@ class _FallbackAsyncGraph:
                 state.update(await _node_verify_web(state))  # type: ignore[typeddict-item]
                 if _route_after_verify_web(state) == "accept":
                     state.update(await _node_synthesize(state))  # type: ignore[typeddict-item]
+                    state.update(await _node_output_guard(state))  # type: ignore[typeddict-item]
                 else:
                     state.update(await _node_insufficient(state))  # type: ignore[typeddict-item]
                 return state
@@ -286,6 +346,7 @@ def get_compiled_rag_graph() -> Any:
         return _FallbackAsyncGraph()
 
     builder = StateGraph(AgentState)
+    builder.add_node("input_guard", _node_input_guard)
     builder.add_node("plan_and_route", _node_plan_and_route)
     builder.add_node("retrieve_kb", _node_retrieve_kb)
     builder.add_node("verify_kb", _node_verify_kb)
@@ -293,9 +354,15 @@ def get_compiled_rag_graph() -> Any:
     builder.add_node("search_web", _node_search_web)
     builder.add_node("verify_web", _node_verify_web)
     builder.add_node("synthesize", _node_synthesize)
+    builder.add_node("output_guard", _node_output_guard)
     builder.add_node("insufficient", _node_insufficient)
 
-    builder.set_entry_point("plan_and_route")
+    builder.set_entry_point("input_guard")
+    builder.add_conditional_edges(
+        "input_guard",
+        _route_after_input_guard,
+        {"__end__": END, "plan_and_route": "plan_and_route"},
+    )
     builder.add_conditional_edges(
         "plan_and_route",
         _route_after_plan,
@@ -319,7 +386,8 @@ def get_compiled_rag_graph() -> Any:
         _route_after_verify_web,
         {"accept": "synthesize", "insufficient": "insufficient"},
     )
-    builder.add_edge("synthesize", END)
+    builder.add_edge("synthesize", "output_guard")
+    builder.add_edge("output_guard", END)
     builder.add_edge("insufficient", END)
 
     return builder.compile()

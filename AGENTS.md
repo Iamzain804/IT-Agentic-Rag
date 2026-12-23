@@ -30,3 +30,5 @@
 - `[2026-12-23] [Offline Testing]`: Keep all unit tests offline-safe using injected mock builders and local vector/reranker fallbacks so CI never depends on external API keys.
 - `[2026-12-24] [Cache Hygiene]`: Cache ONLY verified `source_type == "kb"` answers in `PersistentStoreBackend`; never cache weak, web-fallback, or insufficient responses.
 - `[2026-12-24] [Latency Fast-Path]`: Always short-circuit high-confidence KB matches (`score >= 0.82` and lexical overlap `>= 0.25`) at the Verifier to eliminate unnecessary LLM grading latency.
+- `[2026-12-24] [Defense-in-Depth]`: Enforce 8-layer defense-in-depth guardrails (deterministic <10ms Layers 1–3 & 5–8 + conditional Layer 4) and always sanitize internal domains/secrets before external Tavily search.
+- `[2026-12-24] [RBAC & Audit]`: Enforce RBAC (`401` unauthenticated vs `403` non-admin), in-memory UI Bearer tokens, and non-blocking `BackgroundTasks` audit persistence with PII redaction.

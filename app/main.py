@@ -5,11 +5,16 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import AsyncIterator
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
 
+from app.api import api_router
 from app.core.config import get_settings
 from app.core.logging import get_logger, setup_logging
 from app.guardrails.middleware import (
@@ -90,6 +95,33 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @fastapi_app.middleware("http")
+    async def add_security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        return response
+
+    fastapi_app.include_router(api_router)
+    if Path("static").is_dir():
+        fastapi_app.mount("/static", StaticFiles(directory="static"), name="static")
+
+    templates_dir = Path("templates")
+    templates = Jinja2Templates(directory=str(templates_dir)) if templates_dir.is_dir() else None
+
+    @fastapi_app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    async def home(request: Request) -> HTMLResponse:
+        if templates is None:
+            return HTMLResponse(
+                f"<h1>{settings.APP_NAME}</h1><p>UI templates directory not found.</p>"
+            )
+        return templates.TemplateResponse(
+            request=request,
+            name="index.html",
+            context={"request": request, "app_name": settings.APP_NAME},
+        )
 
     @fastapi_app.get("/health", tags=["system"])
     async def health() -> dict[str, object]:
