@@ -28,3 +28,5 @@
 - `[2026-12-22] [Context Efficiency]`: Keep all `skills/*/SKILL.md` files under 50 lines with YAML frontmatter (`name`, `description`, `triggers`) to prevent context bloat and latency spikes.
 - `[2026-12-23] [Retrieval Precision]`: Always run retrieval as a 2-stage pipeline (`top_k * 2` vector recall -> Cross-Encoder / hybrid rerank to `top_k`) for high precision within latency budgets.
 - `[2026-12-23] [Offline Testing]`: Keep all unit tests offline-safe using injected mock builders and local vector/reranker fallbacks so CI never depends on external API keys.
+- `[2026-12-24] [Cache Hygiene]`: Cache ONLY verified `source_type == "kb"` answers in `PersistentStoreBackend`; never cache weak, web-fallback, or insufficient responses.
+- `[2026-12-24] [Latency Fast-Path]`: Always short-circuit high-confidence KB matches (`score >= 0.82` and lexical overlap `>= 0.25`) at the Verifier to eliminate unnecessary LLM grading latency.
