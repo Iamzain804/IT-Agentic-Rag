@@ -10,7 +10,7 @@ A production-oriented IT Support Co-Pilot built for a distributed 3,000-employee
 
 ---
 
-## 🎯 The Problem (Plain English)
+## 🎯 The Problem
 
 At a company the size of Nova Retail (3,000 employees spread across corporate offices, fulfillment centers, and retail stores), the IT Service Desk gets buried under repetitive Tier-1 and Tier-2 questions: VPN lockouts, lost MFA phones, stolen laptops, POS terminal issues, and approved software requests.
 
