@@ -37,21 +37,21 @@ Standard "chat-with-your-PDF" RAG demos fail fast in real workplaces:
 
 ```mermaid
 flowchart TD
-    UI["Employee / Admin Web UI (GET /)"] --> FW["FastAPI + HS256 JWT / X-Admin-Key + Sliding-Window Rate Limiter"]
-    FW --> IG["8-Layer Input Guard (Layers 1-4: Hygiene, Injection, PII Redaction, IT Scope)"]
+    UI["Employee / Admin Web UI - GET /"] --> FW["FastAPI + HS256 JWT / X-Admin-Key + Sliding-Window Rate Limiter"]
+    FW --> IG["8-Layer Input Guard: Hygiene, Injection, PII Redaction, IT Scope"]
     IG -->|Blocked| RESP["Safe Refusal Response"]
-    IG -->|Allowed| FP{"Fast Path? (<5ms SQLite Cache or 0ms Greeting)"}
+    IG -->|Allowed| FP{"Fast Path - 5ms SQLite Cache or 0ms Greeting"}
     FP -->|Hit| OG
     FP -->|Miss| ORCH["LangGraph StateGraph Orchestrator + Progressive SKILL.md Loader"]
-    ORCH --> FAN["Parallel Fan-Out: KB Sub-Agent (Bi-Encoder + Cross-Encoder) & Ticket Triage"]
-    FAN --> VER{"Verifier (0ms High-Conf Skip or Groq 8B Grader)"}
-    VER -->|Weak & Retry <= 2| RW["Rewrite Query -> Re-Query KB"] --> VER
-    VER -->|KB Exhausted| WEB["Tavily 4s Web Fallback (Layer 5 DLP Sanitized Query)"] --> VER
-    VER -->|Unverified| HANDOFF["Honest Service Desk Handoff (it-servicedesk@novaretail.internal)"] --> OG
-    VER -->|Accepted| SYN["Grounded Synthesis (Gemini 2.5 Flash / Groq 70B / Extractive Fallback)"]
-    SYN --> OG["8-Layer Output Guard (Layers 6-8: Unsafe Cmds, PII Leak Check, URL Scrubbing)"]
-    OG --> SSE["Immediate JSON or SSE Stream (status -> token -> done)"]
-    SSE -.->|BackgroundTasks (0ms User Wait)| BG["4-Agent Parallel Judge (>=0.95 Gate) + SQLite AuditService (audit.db)"]
+    ORCH --> FAN["Parallel Fan-Out: KB Sub-Agent + Cross-Encoder Reranker & Ticket Triage"]
+    FAN --> VER{"Verifier: 0ms High-Conf Skip or Groq 8B Grader"}
+    VER -->|Weak within retry cap| RW["Rewrite Query and Re-Query KB"] --> VER
+    VER -->|KB Exhausted| WEB["Tavily 4s Web Fallback - Layer 5 DLP Sanitized Query"] --> VER
+    VER -->|Unverified| HANDOFF["Honest Service Desk Handoff: it-servicedesk@novaretail.internal"] --> OG
+    VER -->|Accepted| SYN["Grounded Synthesis: Gemini 2.5 Flash / Groq 70B / Extractive Fallback"]
+    SYN --> OG["8-Layer Output Guard: Unsafe Cmds, PII Leak Check, URL Scrubbing"]
+    OG --> SSE["Immediate JSON or SSE Stream: status, token, done"]
+    SSE -.->|BackgroundTasks - 0ms User Wait| BG["4-Agent Parallel Judge 95pct Gate + SQLite AuditService"]
 ```
 
 ---
