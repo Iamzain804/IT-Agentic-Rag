@@ -152,6 +152,17 @@ class AuditService:
             out_guard = dict(state.get("output_guard") or {})
             latency_info = dict(state.get("latency") or {})
 
+            trace_payload: dict[str, Any] = {
+                "todos": list(state.get("todos") or []),
+                "active_skills": list(state.get("active_skills") or []),
+                "stages_ms": dict(latency_info.get("stages_ms") or {}),
+                "cache_hit": bool(latency_info.get("cache_hit", False)),
+                "input_layers": list(in_guard.get("layers") or []),
+                "output_layers": list(out_guard.get("layers") or []),
+            }
+            if state.get("eval_scorecard") is not None:
+                trace_payload["eval_scorecard"] = state["eval_scorecard"]
+
             record = AuditRecord(
                 request_id=str(state.get("request_id") or "unknown"),
                 thread_id=str(state.get("thread_id") or "default"),
@@ -162,14 +173,7 @@ class AuditService:
                 citations=[str(item) for item in (state.get("citations") or [])],
                 latency_ms=max(0.0, float(latency_info.get("total_ms", 0.0))),
                 retry_count=max(0, int(state.get("retry_count", 0))),
-                trace={
-                    "todos": list(state.get("todos") or []),
-                    "active_skills": list(state.get("active_skills") or []),
-                    "stages_ms": dict(latency_info.get("stages_ms") or {}),
-                    "cache_hit": bool(latency_info.get("cache_hit", False)),
-                    "input_layers": list(in_guard.get("layers") or []),
-                    "output_layers": list(out_guard.get("layers") or []),
-                },
+                trace=trace_payload,
             )
             return self.log_interaction(record)
         except Exception as exc:

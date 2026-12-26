@@ -168,7 +168,7 @@ def _extractive_fallback(
     citations: list[str],
 ) -> str:
     bullets = [
-        f"- **{chunk.title}** ({chunk.source}): {chunk.content[:280].strip()}"
+        f"- **{chunk.title}** ({chunk.source}): {chunk.content[:650].strip()}"
         for chunk in chunks[:3]
     ]
     body = "\n".join(bullets)

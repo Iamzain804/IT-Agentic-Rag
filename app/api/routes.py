@@ -36,6 +36,7 @@ from app.core.security import (
     get_optional_user,
     require_admin,
 )
+from app.evals.judge_agent import judge_interaction
 from app.rag.ingestion import SUPPORTED_EXTENSIONS, IngestionError, ingest_file
 from app.rag.vectorstore import VectorStoreClient, get_vector_store
 from app.services.audit import AuditService, get_audit_service
@@ -207,6 +208,27 @@ def _sse_event(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
+async def _background_eval_and_audit(
+    audit_service: AuditService,
+    state: dict[str, Any],
+) -> None:
+    """Run 4-type Judge evaluation and SQLite audit logging off the user latency path."""
+    try:
+        scorecard = await judge_interaction(state, eval_case=None)
+        state["eval_scorecard"] = {
+            "overall_score": scorecard.overall_score,
+            "passed_gate": scorecard.passed_gate,
+            "root_cause_rule": scorecard.root_cause_rule,
+        }
+    except Exception as exc:
+        state["eval_scorecard"] = {
+            "overall_score": 0.0,
+            "passed_gate": False,
+            "root_cause_rule": f"Online eval error: {exc}",
+        }
+    await asyncio.to_thread(audit_service.log_from_agent_state, state)
+
+
 @router.post("/auth/token", response_model=TokenResponse)
 async def login_for_access_token(
     form_data: OAuth2PasswordRequestForm = Depends(),
@@ -248,7 +270,7 @@ async def chat(
         web_search_fn=_get_web_search_fn(request),
     )
 
-    background_tasks.add_task(audit.log_from_agent_state, dict(final_state))
+    background_tasks.add_task(_background_eval_and_audit, audit, dict(final_state))
 
     return ChatResponse(
         request_id=str(final_state.get("request_id") or get_request_id()),
@@ -296,7 +318,7 @@ async def chat_stream(
             llm_invoker=llm_invoker,
             web_search_fn=web_search_fn,
         )
-        background_tasks.add_task(audit.log_from_agent_state, dict(final_state))
+        background_tasks.add_task(_background_eval_and_audit, audit, dict(final_state))
 
         yield _sse_event("status", {"stage": "verify", "message": "Verifying groundedness..."})
 

@@ -32,3 +32,5 @@
 - `[2026-12-24] [Latency Fast-Path]`: Always short-circuit high-confidence KB matches (`score >= 0.82` and lexical overlap `>= 0.25`) at the Verifier to eliminate unnecessary LLM grading latency.
 - `[2026-12-24] [Defense-in-Depth]`: Enforce 8-layer defense-in-depth guardrails (deterministic <10ms Layers 1–3 & 5–8 + conditional Layer 4) and always sanitize internal domains/secrets before external Tavily search.
 - `[2026-12-24] [RBAC & Audit]`: Enforce RBAC (`401` unauthenticated vs `403` non-admin), in-memory UI Bearer tokens, and non-blocking `BackgroundTasks` audit persistence with PII redaction.
+- `[2026-12-26] [Eval Architecture]`: Keep the 4 Eval Agents + Central Judge (`>= 0.95` gate) off the synchronous user path via `BackgroundTasks`, and keep deterministic PII/secret leak checks failing immediately at `score=0.0`.
+- `[2026-12-26] [Offline Benchmark]`: Run offline 30-case regression benchmarks cleanly using deterministic mock invokers + local `VectorStoreClient`, preserving extractive chunk slices (`[:650]`) so ground-truth keywords and citations stay intact.
